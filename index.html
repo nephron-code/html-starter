@@ -1032,10 +1032,12 @@ function parseLaudo(text, { desc = false, sep = ' | ' } = {}) {
             }
         }
 
-        // Data como tópico; exames do dia abaixo dela; linha em branco entre datas
+        // "- DD/MM/AA: exames"; demais linhas do dia (outros horários, gaso, urina) abaixo;
+        // linha em branco entre datas
         if (dayLines.length) {
             if (lines.length) lines.push('');
-            lines.push('• ' + date, ...dayLines);
+            const sepData = /^\d{2}:\d{2}:/.test(dayLines[0]) ? ' ' : ': ';
+            lines.push('- ' + date + sepData + dayLines[0], ...dayLines.slice(1));
         }
     }
 
@@ -1077,7 +1079,7 @@ function buildMainLine(time, e, sep) {
     }
     if (e.hiv) parts.push('Anti-HIV: ' + (/N[ÃA]O/i.test(e.hiv) ? 'Não reagente' : 'REAGENTE ⚠️'));
     if (!parts.length) return null;
-    // Data fica no tópico ("• DD/MM/AA"); aqui só a hora, quando houver
+    // A data ("- DD/MM/AA") entra em parseLaudo; aqui só a hora, quando houver
     return (time ? time + ': ' : '') + parts.join(sep);
 }
 

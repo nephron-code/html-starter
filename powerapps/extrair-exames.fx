@@ -220,7 +220,7 @@ With({
             gd: Sort(Filter(Gm; data = d.Value); hora);
             ud: Sort(Filter(Um; data = d.Value); hora)
         };
-        // Data como tópico; exames do dia abaixo dela; linha em branco entre datas
+        // "- DD/MM/AA: exames"; demais linhas do dia abaixo; linha em branco entre datas
         With({corpo:
         // Linhas de exames (sem hora primeiro, depois uma por horário)
         Concat(slots As sl;
@@ -277,7 +277,7 @@ With({
                 ); !IsBlank(x)); x; " | ")};
             If(up = ""; ""; "Urina" & If(CountRows(ud) > 1; " " & hora) & ": " & up & Char(10))))
         };
-        If(corpo = ""; ""; "• " & d.Value & Char(10) & corpo & Char(10)))
+        If(corpo = ""; ""; "- " & d.Value & If(IsMatch(Left(corpo; 6); "^\d{2}:\d{2}:$"); " "; ": ") & corpo & Char(10)))
         ))
 };
 // Cada data termina com uma linha em branco; remove a última
