@@ -123,6 +123,8 @@
         @media (max-width: 939px) {
             .fluxo-wrap svg { min-width: 880px; }
         }
+        .opcoes { display: flex; flex-wrap: wrap; gap: 12px; }
+        .opcoes .calc-row { flex: 1 1 220px; }
         .calc-row.check { flex-direction: row; align-items: center; gap: 8px; }
         .calc-row.check input[type="checkbox"] { width: auto; margin: 0; }
         .calc-row.check label { margin: 0; cursor: pointer; }
@@ -161,6 +163,28 @@
 
 <!-- ═══ ABA: TRANSCRIÇÃO ═══ -->
 <div class="tab-panel active" id="aba-transcricao" role="tabpanel">
+
+<!-- OPÇÕES DE SAÍDA -->
+<div class="section">
+    <h3>Formato da transcrição</h3>
+    <div class="opcoes">
+        <div class="calc-row">
+            <label for="optOrdem">Ordem das datas (exames e controles)</label>
+            <select id="optOrdem" onchange="reaplicarOpcoes()">
+                <option value="asc">Crescente (mais antiga primeiro)</option>
+                <option value="desc">Decrescente (mais recente primeiro)</option>
+            </select>
+        </div>
+        <div class="calc-row">
+            <label for="optSeparador">Separador entre exames</label>
+            <select id="optSeparador" onchange="reaplicarOpcoes()">
+                <option value=" | ">Barra vertical ( | )</option>
+                <option value=" / ">Barra ( / )</option>
+                <option value=" ">Nenhum</option>
+            </select>
+        </div>
+    </div>
+</div>
 
 <!-- SEÇÃO 1: LABORATÓRIO -->
 <div class="section">
@@ -763,10 +787,23 @@ function isAbsent(val) {
     return /^(AUSENTE|AUS|-|NEG|NEGATIV[OA])$/i.test(val.trim());
 }
 
+function opcoesSaida() {
+    return {
+        desc: document.getElementById('optOrdem').value === 'desc',
+        sep: document.getElementById('optSeparador').value,
+    };
+}
+
+// Ao trocar uma opção, refaz a extração das seções que já têm texto colado
+function reaplicarOpcoes() {
+    if (document.getElementById('textoLab').value.trim()) extrairLab();
+    if (document.getElementById('textoControles').value.trim()) extrairControles();
+}
+
 // ── SEÇÃO 1: LAUDO ───────────────────────────────────────────
 
 function extrairLab() {
-    setResult('resultadoLab', parseLaudo(document.getElementById('textoLab').value));
+    setResult('resultadoLab', parseLaudo(document.getElementById('textoLab').value, opcoesSaida()));
 }
 
 function findBlocks(text) {
@@ -902,7 +939,7 @@ function parseUrina(t) {
     };
 }
 
-function parseLaudo(text) {
+function parseLaudo(text, { desc = false, sep = ' | ' } = {}) {
     if (!text.trim()) return 'Cole um laudo para extrair.';
     const norm = text.replace(/\n\s*:/g, ':'); // fix "LACTATO\n: 1,5"
     const blocks = findBlocks(norm);
@@ -931,20 +968,22 @@ function parseLaudo(text) {
 
     const parseDate = s => { const [dd, mm, yy] = s.split('/').map(Number); return new Date(2000 + yy, mm - 1, dd); };
     const sortedDates = Object.keys(byDate).sort((a, b) => parseDate(a) - parseDate(b));
+    if (desc) sortedDates.reverse();
     const lines = [];
 
     for (const date of sortedDates) {
         const timeMap = byDate[date];
         const sortedTimes = Object.keys(timeMap).sort();
+        if (desc) sortedTimes.reverse();
         const dayLines = [];
 
         if (sortedTimes.length === 1) {
             // Único horário no dia → sem hora em tudo
             const t = sortedTimes[0];
-            const line = buildMainLine(null, timeMap[t].exams);
+            const line = buildMainLine(null, timeMap[t].exams, sep);
             if (line) dayLines.push(line);
-            if (timeMap[t].gaso)  { const l = buildGasoLine(null, timeMap[t].gaso);   if (l) dayLines.push(l); }
-            if (timeMap[t].urina) { const l = buildUrinaLine(null, timeMap[t].urina); if (l) dayLines.push(l); }
+            if (timeMap[t].gaso)  { const l = buildGasoLine(null, timeMap[t].gaso, sep);   if (l) dayLines.push(l); }
+            if (timeMap[t].urina) { const l = buildUrinaLine(null, timeMap[t].urina, sep); if (l) dayLines.push(l); }
         } else {
             // Múltiplos horários:
             // exames com UMA ocorrência no dia → linha única sem hora (no topo)
@@ -964,7 +1003,7 @@ function parseLaudo(text) {
                     if (keyCounts[k] === 1) singleExams[k] = v;
                 }
             }
-            const singleLine = buildMainLine(null, singleExams);
+            const singleLine = buildMainLine(null, singleExams, sep);
             if (singleLine) dayLines.push(singleLine);
 
             // Linhas por horário (exames que aparecem mais de uma vez)
@@ -973,7 +1012,7 @@ function parseLaudo(text) {
                     Object.entries(timeMap[t].exams).filter(([k]) => keyCounts[k] > 1)
                 );
                 if (Object.keys(multiExams).length > 0) {
-                    const line = buildMainLine(t, multiExams);
+                    const line = buildMainLine(t, multiExams, sep);
                     if (line) dayLines.push(line);
                 }
             }
@@ -981,14 +1020,14 @@ function parseLaudo(text) {
             // Gasometria
             const gasoTimes = sortedTimes.filter(t => timeMap[t].gaso !== null);
             for (const t of gasoTimes) {
-                const line = buildGasoLine(gasoTimes.length > 1 ? t : null, timeMap[t].gaso);
+                const line = buildGasoLine(gasoTimes.length > 1 ? t : null, timeMap[t].gaso, sep);
                 if (line) dayLines.push(line);
             }
 
             // Urina — sempre linha própria
             const urinaTimes = sortedTimes.filter(t => timeMap[t].urina !== null);
             for (const t of urinaTimes) {
-                const line = buildUrinaLine(urinaTimes.length > 1 ? t : null, timeMap[t].urina);
+                const line = buildUrinaLine(urinaTimes.length > 1 ? t : null, timeMap[t].urina, sep);
                 if (line) dayLines.push(line);
             }
         }
@@ -1007,7 +1046,7 @@ function parseLaudo(text) {
     return lines.join('\n');
 }
 
-function buildMainLine(time, e) {
+function buildMainLine(time, e, sep) {
     const parts = [];
     if (e.hb) parts.push('Hb: ' + e.hb);
     if (e.ht) parts.push('Ht: ' + e.ht);
@@ -1039,10 +1078,10 @@ function buildMainLine(time, e) {
     if (e.hiv) parts.push('Anti-HIV: ' + (/N[ÃA]O/i.test(e.hiv) ? 'Não reagente' : 'REAGENTE ⚠️'));
     if (!parts.length) return null;
     // Data fica no tópico ("• DD/MM/AA"); aqui só a hora, quando houver
-    return (time ? time + ': ' : '') + parts.join(' | ');
+    return (time ? time + ': ' : '') + parts.join(sep);
 }
 
-function buildGasoLine(time, v) {
+function buildGasoLine(time, v, sep) {
     const p = [];
     if (v.ph)      p.push('pH ' + v.ph);
     if (v.pco2)    p.push('pCO2 ' + v.pco2);
@@ -1053,10 +1092,10 @@ function buildGasoLine(time, v) {
     if (v.lactato) p.push('Lact ' + v.lactato);
     if (!p.length) return null;
     const prefix = time ? 'Gaso ' + time : 'Gaso';
-    return prefix + ': ' + p.join(' | ');
+    return prefix + ': ' + p.join(sep);
 }
 
-function buildUrinaLine(time, v) {
+function buildUrinaLine(time, v, sep) {
     const p = [];
     if (v.aspecto && !/L[IÍ]MPIDO|AMARELO CLARO/i.test(v.aspecto)) p.push('Asp ' + v.aspecto);
     if (v.ph)        p.push('pH ' + v.ph);
@@ -1073,16 +1112,16 @@ function buildUrinaLine(time, v) {
     if (v.piocitos && !isAbsent(v.piocitos)) p.push('Piócitos ' + v.piocitos);
     if (!p.length) return null;
     const prefix = time ? 'Urina ' + time : 'Urina';
-    return prefix + ': ' + p.join(' | ');
+    return prefix + ': ' + p.join(sep);
 }
 
 // ── SEÇÃO 2: CONTROLES ───────────────────────────────────────
 
 function extrairControles() {
-    setResult('resultadoControles', parseControles(document.getElementById('textoControles').value));
+    setResult('resultadoControles', parseControles(document.getElementById('textoControles').value, opcoesSaida()));
 }
 
-function parseControles(text) {
+function parseControles(text, { desc = false } = {}) {
     if (!text.trim()) return 'Cole o texto da Monitorização para extrair.';
     const byDay = {};
     const dateLineRe = /^(\d{2}\/\d{2})\s+(\d{2}:\d{2})(.*)/;
@@ -1126,10 +1165,18 @@ function parseControles(text) {
         return mn === mx ? f(mn) : f(mn) + '-' + f(mx);
     }
 
-    const sorted = Object.keys(byDay).sort((a, b) => {
-        const [da, ma] = a.split('/').map(Number), [db, mb] = b.split('/').map(Number);
-        return ma !== mb ? ma - mb : da - db;
-    });
+    // A Monitorização não traz o ano. Os dias formam um círculo (dez → jan); o maior
+    // intervalo sem registros separa o fim do início do período, então 31/12 vem antes de 01/01.
+    const ordinal = s => { const [d, m] = s.split('/').map(Number); return (m - 1) * 31 + d; };
+    let sorted = Object.keys(byDay).sort((a, b) => ordinal(a) - ordinal(b));
+    let inicio = 0;
+    let maiorGap = ordinal(sorted[0]) + 12 * 31 - ordinal(sorted[sorted.length - 1]);
+    for (let j = 1; j < sorted.length; j++) {
+        const gap = ordinal(sorted[j]) - ordinal(sorted[j - 1]);
+        if (gap > maiorGap) { maiorGap = gap; inicio = j; }
+    }
+    sorted = sorted.slice(inicio).concat(sorted.slice(0, inicio));
+    if (desc) sorted.reverse();
 
     return sorted.map(day => {
         const d = byDay[day];
